@@ -1,0 +1,93 @@
+name: Build PC App (Windows EXE)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Prepare web files
+        shell: bash
+        run: |
+          mkdir -p app
+          if [ -f "index.html" ]; then
+            cp "index.html" app/index.html
+          else
+            HTML_FILE=$(find . -maxdepth 2 -name "*.html" ! -path "./app/*" | head -n 1)
+            if [ -z "$HTML_FILE" ]; then
+              echo "Error: ไม่พบไฟล์ .html ในโปรเจกต์"
+              exit 1
+            fi
+            echo "Using HTML file: $HTML_FILE"
+            cp "$HTML_FILE" app/index.html
+          fi
+
+      - name: Setup Electron
+        shell: bash
+        run: |
+          cat << 'EOF' > main.js
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 800,
+              autoHideMenuBar: true,
+              title: 'Shokkenki 3D',
+              webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true
+              }
+            });
+            win.loadFile(path.join(__dirname, 'app', 'index.html'));
+          }
+
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => {
+            if (process.platform !== 'darwin') app.quit();
+          });
+          EOF
+
+          cat << 'EOF' > package.json
+          {
+            "name": "shokkenki-3d",
+            "version": "0.1.5",
+            "main": "main.js",
+            "build": {
+              "appId": "com.shokkenki.ramen3d",
+              "productName": "Shokkenki 3D",
+              "files": [
+                "main.js",
+                "app/**/*"
+              ],
+              "win": {
+                "target": "portable"
+              }
+            }
+          }
+          EOF
+
+          npm install --save-dev electron electron-builder
+
+      - name: Build Windows Portable EXE
+        shell: bash
+        run: npx electron-builder --win portable
+
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shokkenki-3D-Windows-EXE
+          path: dist/*.exe
